@@ -1,5 +1,6 @@
 const express = require('express');
 const appointmentController = require('../controllers/appointment.controller');
+const noteRoutes = require('./note.routes');
 const { authenticate, authorize } = require('../middleware/auth.middleware');
 const validate = require('../middleware/validate.middleware');
 const {
@@ -33,5 +34,8 @@ router.patch(
   validate(updateAppointmentStatusSchema),
   appointmentController.updateStatus
 );
+
+// Nested doctor notes routes: /api/appointments/:appointmentId/notes
+router.use('/:appointmentId/notes', noteRoutes);
 
 module.exports = router;
