@@ -1,5 +1,6 @@
 const express = require('express');
 const patientController = require('../controllers/patient.controller');
+const reportController = require('../controllers/report.controller');
 const { authenticate, authorize } = require('../middleware/auth.middleware');
 const validate = require('../middleware/validate.middleware');
 const {
@@ -19,13 +20,21 @@ router.put(
   patientController.updateMyProfile
 );
 
-// Authorized doctor endpoint to view a patient's profile
+// Authorized doctor endpoints to view a patient's profile and reports
 router.get(
   '/:patientId',
   authenticate,
   authorize('DOCTOR'),
   validate(patientIdParamSchema, 'params'),
   patientController.getPatientById
+);
+
+router.get(
+  '/:patientId/reports',
+  authenticate,
+  authorize('DOCTOR'),
+  validate(patientIdParamSchema, 'params'),
+  reportController.getPatientReports
 );
 
 module.exports = router;
