@@ -1,0 +1,484 @@
+openapi: 3.0.3
+info:
+  title: Clinic Management Backend API
+  version: 1.0.0
+  description: >
+    RESTful API for managing clinic patients, doctors, appointments, medical reports,
+    doctor notes, and non-blocking email notifications.
+servers:
+  - url: http://localhost:5000
+    description: Local development server
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  schemas:
+    ApiResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+        message:
+          type: string
+        data:
+          nullable: true
+
+    ErrorResponse:
+      type: object
+      properties:
+        success:
+          type: boolean
+          example: false
+        message:
+          type: string
+          example: Validation or authorization error message.
+
+    RegisterRequest:
+      type: object
+      required:
+        - name
+        - email
+        - password
+        - role
+      properties:
+        name:
+          type: string
+          example: Dr. Alice Smith
+        email:
+          type: string
+          format: email
+          example: alice.smith@clinic.local
+        password:
+          type: string
+          minLength: 6
+          example: SecurePass123
+        role:
+          type: string
+          enum: [PATIENT, DOCTOR]
+          example: DOCTOR
+        specialization:
+          type: string
+          description: Required when role is DOCTOR.
+          example: Cardiology
+
+    LoginRequest:
+      type: object
+      required:
+        - email
+        - password
+      properties:
+        email:
+          type: string
+          format: email
+          example: alice.smith@clinic.local
+        password:
+          type: string
+          example: SecurePass123
+
+    UpdatePatientProfileRequest:
+      type: object
+      properties:
+        date_of_birth:
+          type: string
+          format: date
+          nullable: true
+          example: "1995-06-15"
+        blood_group:
+          type: string
+          enum: [A+, A-, B+, B-, AB+, AB-, O+, O-]
+          nullable: true
+          example: O+
+        allergies:
+          type: string
+          nullable: true
+          example: Penicillin, Peanuts
+
+    CreateAppointmentRequest:
+      type: object
+      required:
+        - doctor_id
+        - appointment_date
+        - reason
+      properties:
+        doctor_id:
+          type: integer
+          example: 2
+        appointment_date:
+          type: string
+          format: date-time
+          example: "2027-01-15T10:30:00Z"
+        reason:
+          type: string
+          example: Routine cardiac checkup and chest discomfort.
+
+    UpdateAppointmentStatusRequest:
+      type: object
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum: [ACCEPTED, REJECTED, COMPLETED]
+          example: ACCEPTED
+
+    CreateDoctorNoteRequest:
+      type: object
+      required:
+        - note
+      properties:
+        note:
+          type: string
+          example: Blood pressure 120/80 mmHg. Prescribed rest and follow-up in 2 weeks.
+
+paths:
+  /health:
+    get:
+      tags: [Health]
+      summary: Health check endpoint
+      responses:
+        "200":
+          description: API is healthy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+
+  /api/auth/register:
+    post:
+      tags: [Authentication]
+      summary: Register a new PATIENT or DOCTOR
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RegisterRequest"
+      responses:
+        "201":
+          description: User registered successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+        "400":
+          description: Validation error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Email already exists
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/auth/login:
+    post:
+      tags: [Authentication]
+      summary: Authenticate user and return JWT
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/LoginRequest"
+      responses:
+        "200":
+          description: Login successful with JWT token
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+        "401":
+          description: Invalid credentials
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /api/doctors:
+    get:
+      tags: [Doctors]
+      summary: Search doctors by specialization (partial, case-insensitive)
+      parameters:
+        - in: query
+          name: specialization
+          schema:
+            type: string
+          required: false
+          description: Partial specialization filter (e.g. cardio)
+      responses:
+        "200":
+          description: List of matching doctors
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiResponse"
+
+  /api/patients/me:
+    get:
+      tags: [Patients]
+      summary: Get authenticated patient profile
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Patient profile retrieved
+        "401":
+          description: Unauthorized
+        "403":
+          description: Forbidden (PATIENT role required)
+    put:
+      tags: [Patients]
+      summary: Update authenticated patient health profile
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdatePatientProfileRequest"
+      responses:
+        "200":
+          description: Patient profile updated
+        "400":
+          description: Validation error
+        "401":
+          description: Unauthorized
+        "403":
+          description: Forbidden (PATIENT role required)
+
+  /api/patients/{patientId}:
+    get:
+      tags: [Patients]
+      summary: View a patient profile (DOCTOR with ACCEPTED or COMPLETED appointment only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: patientId
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Patient profile retrieved
+        "403":
+          description: Forbidden (no ACCEPTED/COMPLETED appointment with patient)
+        "404":
+          description: Patient not found
+
+  /api/patients/{patientId}/reports:
+    get:
+      tags: [Patients, Medical Reports]
+      summary: List a patient's medical reports (authorized DOCTOR only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: patientId
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: List of patient medical reports
+        "403":
+          description: Forbidden (no ACCEPTED/COMPLETED appointment with patient)
+
+  /api/appointments:
+    post:
+      tags: [Appointments]
+      summary: Request a new appointment (PATIENT only)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateAppointmentRequest"
+      responses:
+        "201":
+          description: Appointment requested (default status REQUESTED)
+        "400":
+          description: Validation error
+        "403":
+          description: Forbidden (PATIENT role required)
+        "404":
+          description: Doctor not found
+    get:
+      tags: [Appointments]
+      summary: List authenticated user's appointments (patient or doctor)
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Appointments retrieved
+        "401":
+          description: Unauthorized
+
+  /api/appointments/{id}/status:
+    patch:
+      tags: [Appointments]
+      summary: Update appointment status (assigned DOCTOR only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/UpdateAppointmentStatusRequest"
+      responses:
+        "200":
+          description: Appointment status updated
+        "400":
+          description: Invalid status transition or missing doctor note for COMPLETED
+        "403":
+          description: Forbidden (not the assigned doctor)
+        "404":
+          description: Appointment not found
+
+  /api/appointments/{appointmentId}/notes:
+    post:
+      tags: [Doctor Notes]
+      summary: Add a doctor note to an appointment (assigned DOCTOR only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: appointmentId
+          required: true
+          schema:
+            type: integer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CreateDoctorNoteRequest"
+      responses:
+        "201":
+          description: Doctor note added
+        "400":
+          description: Validation error or invalid appointment status
+        "403":
+          description: Forbidden (assigned doctor only)
+        "404":
+          description: Appointment not found
+    get:
+      tags: [Doctor Notes]
+      summary: Read doctor notes for an appointment (owning PATIENT or assigned DOCTOR)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: appointmentId
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Doctor notes retrieved
+        "403":
+          description: Forbidden
+        "404":
+          description: Appointment not found
+
+  /api/reports:
+    post:
+      tags: [Medical Reports]
+      summary: Upload one medical report (PATIENT only; PDF, JPG/JPEG, PNG; max 5 MB)
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - title
+                - file
+              properties:
+                title:
+                  type: string
+                  example: Blood Test Report - Jan 2027
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "201":
+          description: Medical report uploaded
+        "400":
+          description: Missing file/title, invalid file type, or file > 5 MB
+        "403":
+          description: Forbidden (PATIENT role required)
+    get:
+      tags: [Medical Reports]
+      summary: List authenticated patient's medical reports
+      security:
+        - bearerAuth: []
+      responses:
+        "200":
+          description: Medical reports retrieved
+        "403":
+          description: Forbidden (PATIENT role required)
+
+  /api/reports/{id}/download:
+    get:
+      tags: [Medical Reports]
+      summary: Download a medical report (owning PATIENT or authorized DOCTOR)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Binary file download
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+        "403":
+          description: Forbidden
+        "404":
+          description: Report not found
+
+  /api/reports/{id}:
+    delete:
+      tags: [Medical Reports]
+      summary: Delete a medical report and its file on disk (owning PATIENT only)
+      security:
+        - bearerAuth: []
+      parameters:
+        - in: path
+          name: id
+          required: true
+          schema:
+            type: integer
+      responses:
+        "200":
+          description: Medical report deleted
+        "403":
+          description: Forbidden
+        "404":
+          description: Report not found
